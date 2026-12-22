@@ -23,6 +23,7 @@ import {
   removeRoomFn,
   updateAddOnSettingsFn,
   updateGstSettingsFn,
+  updateMealPlanEnabledFn,
   updatePartyHallGstSettingsFn,
   updatePartyHallRateSettingsFn,
   updateRoomDetailsFn,
@@ -802,9 +803,46 @@ const EXTRA_CHARGE_KEYS = [
   "partyHallGstPct",
 ] as const;
 
+function MealPlanToggleRow({ enabled, onSaved }: { enabled: boolean; onSaved: () => void }) {
+  const [checked, setChecked] = useState(enabled);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => setChecked(enabled), [enabled]);
+
+  async function onToggle(next: boolean) {
+    setChecked(next);
+    const res = await runWrite(setBusy, () => updateMealPlanEnabledFn({ data: { enabled: next } }));
+    if (!res?.ok) {
+      setChecked(enabled);
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <div className="mt-4 flex items-center justify-between gap-3.5 border-t border-[#f0ebe0] pt-3.5">
+      <div>
+        <div className="text-[13px] font-semibold">Meal plan enabled</div>
+        <div className="text-[11.5px] text-[#a49d8d]">
+          Show meal plan selector on guest and admin booking forms. When off, new bookings default
+          to EP.
+        </div>
+      </div>
+      <Switch
+        checked={checked}
+        disabled={busy}
+        onCheckedChange={(next) => void onToggle(next)}
+        aria-label="Meal plan enabled"
+        className="h-6 w-10.5 flex-none data-[state=checked]:bg-gold data-[state=unchecked]:bg-[#d9d0c4] [&>span]:size-5 [&>span]:data-[state=checked]:translate-x-4.5"
+      />
+    </div>
+  );
+}
+
 function PricingPanel({
   tariffs,
   gst,
+  mealPlanEnabled,
   addOnRates,
   partyHallRates,
   rooms,
@@ -812,6 +850,7 @@ function PricingPanel({
 }: {
   tariffs: RoomTariff[];
   gst: GstSetting;
+  mealPlanEnabled: boolean;
   addOnRates: AddOnRateSetting[];
   partyHallRates: PartyHallRateSetting[];
   rooms: RoomSettingsRow[];
@@ -856,6 +895,7 @@ function PricingPanel({
           <GstRateRow gst={gst} onSaved={refresh} />
           {advance && <PartyHallRateRow rate={advance} onSaved={refresh} />}
         </div>
+        <MealPlanToggleRow enabled={mealPlanEnabled} onSaved={refresh} />
         <GstRateHistoryList history={gstHistory} />
       </div>
     </section>
@@ -1185,6 +1225,7 @@ export function Settings({ data }: { data: SettingsPageData }) {
           <PricingPanel
             tariffs={data.pricing.tariffs}
             gst={data.pricing.gst}
+            mealPlanEnabled={data.pricing.mealPlanEnabled}
             addOnRates={data.pricing.addOnRates}
             partyHallRates={data.pricing.partyHallRates}
             rooms={data.pricing.rooms}

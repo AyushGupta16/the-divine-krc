@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "@tanstack/react-router";
 
 import type { BookingSource, MealPlan, RoomType } from "@/types/booking";
-import { createBookingFn } from "@/lib/bookings-data";
+import { createBookingFn, getMealPlanEnabledFn } from "@/lib/bookings-data";
 import { ROOM_TYPES, ROOM_UNITS } from "@/lib/bookings";
 import { Input } from "@/components/ui/input";
 import {
@@ -75,8 +75,22 @@ export function BookingEntryForm({
 }) {
   const router = useRouter();
   const [form, setForm] = useState(EMPTY_FORM);
+  const [mealPlanEnabled, setMealPlanEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getMealPlanEnabledFn()
+      .then((enabled) => {
+        if (!cancelled) setMealPlanEnabled(enabled);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   function set<K extends keyof typeof EMPTY_FORM>(key: K, value: (typeof EMPTY_FORM)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -96,7 +110,7 @@ export function BookingEntryForm({
         checkIn: form.checkIn,
         checkOut: form.checkOut,
         source: form.source,
-        mealPlan: form.mealPlan,
+        mealPlan: mealPlanEnabled ? form.mealPlan : "EP",
       },
     });
     setBusy(false);
@@ -245,7 +259,7 @@ export function BookingEntryForm({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className={mealPlanEnabled ? "grid grid-cols-2 gap-3" : "grid grid-cols-1 gap-3"}>
             <div>
               <span className={LABEL}>Source</span>
               <Select value={form.source} onValueChange={(v: BookingSource) => set("source", v)}>
@@ -261,21 +275,23 @@ export function BookingEntryForm({
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <span className={LABEL}>Meal plan</span>
-              <Select value={form.mealPlan} onValueChange={(v: MealPlan) => set("mealPlan", v)}>
-                <SelectTrigger className={FIELD}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {MEAL_PLAN_OPTIONS.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {mealPlanEnabled && (
+              <div>
+                <span className={LABEL}>Meal plan</span>
+                <Select value={form.mealPlan} onValueChange={(v: MealPlan) => set("mealPlan", v)}>
+                  <SelectTrigger className={FIELD}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MEAL_PLAN_OPTIONS.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
         </div>
 
