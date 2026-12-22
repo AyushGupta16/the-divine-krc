@@ -139,6 +139,17 @@ export interface Booking {
   /** Readable trail of what's inside `revenue.other`, e.g. "Extra mattress
    *  ×2". Appended to, never overwritten. Undefined until the first charge. */
   revenueOtherNote?: string;
+  /** Per-booking per-night rate override (admin manual/walk-in entry only).
+   *  Undefined when the computed room-type rate was used. */
+  rateOverride?: BookingRateOverride;
+}
+
+export interface BookingRateOverride {
+  originalRate: number;
+  finalRate: number;
+  by?: string;
+  reason?: string;
+  at: string;
 }
 
 export type GuestTier = "gold" | "silver" | "new";

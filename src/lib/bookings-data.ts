@@ -359,6 +359,11 @@ async function insertBooking(guest: Guest, booking: Booking): Promise<void> {
     batchId: booking.batchId,
     specialRequest: booking.specialRequest ?? null,
     requestedServices: booking.requestedServices ?? null,
+    originalRatePerNight: booking.rateOverride?.originalRate ?? null,
+    overrideRatePerNight: booking.rateOverride?.finalRate ?? null,
+    rateOverrideBy: booking.rateOverride?.by ?? null,
+    rateOverrideReason: booking.rateOverride?.reason ?? null,
+    rateOverrideAt: booking.rateOverride ? new Date(booking.rateOverride.at) : null,
   });
 }
 
@@ -1162,8 +1167,15 @@ export const createBookingFn = createServerFn({ method: "POST" })
     const auth = await requireBookingWriter();
     if (!auth.ok) return auth;
 
+    if (data.overrideRatePerNight !== undefined) {
+      await requireServerPermission("booking:rate-override");
+    }
+
     const current = await load();
-    const res = createBooking(current, data);
+    const res = createBooking(current, data, undefined, {
+      by: auth.member.email,
+      at: new Date().toISOString(),
+    });
     if (!res.ok) return res;
 
     await insertBooking(res.guest, res.booking);
@@ -1224,7 +1236,12 @@ export const createGuestBookingFn = createServerFn({ method: "POST" })
   .validator((data: NewBookingInput) => data)
   .handler(async ({ data }): Promise<Result<{ booking: Booking }>> => {
     const current = await load();
-    const res = createBooking(current, data);
+    // Public guest flow may never supply a per-night rate override.
+    const res = createBooking(current, {
+      ...data,
+      overrideRatePerNight: undefined,
+      rateOverrideReason: undefined,
+    });
     if (!res.ok) return res;
 
     await insertBooking(res.guest, res.booking);

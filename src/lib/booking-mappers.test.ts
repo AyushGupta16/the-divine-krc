@@ -41,6 +41,11 @@ const ROW: BookingRow = {
   specialRequest: { preferences: ["high_floor"], note: "arriving late" },
   requestedServices: { earlyCheckIn: { requested: true, status: "applied" } },
   revenueOtherNote: "Extra mattress ×1",
+  originalRatePerNight: 1500,
+  overrideRatePerNight: 1200,
+  rateOverrideBy: "frontdesk@thedivinekrc.in",
+  rateOverrideReason: "Corporate repeat",
+  rateOverrideAt: new Date("2026-08-01T08:05:00Z"),
 } as BookingRow;
 
 describe("toBooking — mapper completeness", () => {

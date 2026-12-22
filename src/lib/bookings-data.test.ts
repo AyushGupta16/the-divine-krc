@@ -41,9 +41,18 @@ vi.mock("@/lib/razorpay", async (importOriginal) => {
 
 vi.mock("@/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth")>();
+  const { can } = await import("@/lib/team");
+  const getSessionMember = vi.fn();
   return {
     ...actual,
-    getSessionMember: vi.fn(),
+    getSessionMember,
+    requireServerPermission: async (permission: Parameters<typeof can>[1]) => {
+      const member = await getSessionMember();
+      if (!member || !can(member.role, permission)) {
+        throw new Error(`Missing permission: ${permission}`);
+      }
+      return member;
+    },
   };
 });
 
@@ -67,6 +76,8 @@ const {
   setBookingPaymentStatusFn,
   updateGstSettingsFn,
   updatePartyHallGstSettingsFn,
+  createBookingFn,
+  createGuestBookingFn,
   settingsPage,
 } = await import("@/lib/bookings-data");
 const { resolvePaymentMetadata } = await import("@/lib/razorpay");
@@ -570,5 +581,88 @@ describe("gst rate history", () => {
     expect(data.pricing.gst.pct).toBeGreaterThan(0);
     expect(data.pricing.partyHallGst.pct).toBeGreaterThan(0);
     expect(data.pricing.rooms.length).toBeGreaterThan(0);
+  });
+});
+
+describe("booking rate override", () => {
+  const FRONT_DESK = {
+    email: "frontdesk@thedivinekrc.in",
+    name: "Front Desk",
+    role: "Front desk" as const,
+  };
+  const ACCOUNTS = {
+    email: "accounts@thedivinekrc.in",
+    name: "Accounts",
+    role: "Accounts" as const,
+  };
+  const BASE_INPUT = {
+    guestName: "Test Guest",
+    guestPhone: "+91 98111 00099",
+    guestEmail: "test@example.com",
+    guestCity: "Noida",
+    roomType: "deluxe" as const,
+    roomNo: null,
+    checkIn: "2026-09-01",
+    checkOut: "2026-09-03",
+    source: "walk_in" as const,
+    mealPlan: "EP" as const,
+  };
+
+  let initialBookingCount = fixtures.bookings.length;
+  let initialGuestCount = fixtures.guests.length;
+
+  beforeEach(() => {
+    initialBookingCount = fixtures.bookings.length;
+    initialGuestCount = fixtures.guests.length;
+  });
+
+  afterEach(() => {
+    fixtures.bookings.length = initialBookingCount;
+    fixtures.guests.length = initialGuestCount;
+    vi.mocked(getSessionMember).mockReset();
+  });
+
+  it("allows Front desk to create a booking with a per-night rate override", async () => {
+    vi.mocked(getSessionMember).mockResolvedValue(FRONT_DESK);
+
+    const res = await createBookingFn({
+      data: { ...BASE_INPUT, overrideRatePerNight: 1200, rateOverrideReason: "Walk-in discount" },
+    });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.booking.revenue.room).toBe(1200 * 2);
+    expect(res.booking.rateOverride).toMatchObject({
+      originalRate: 1500,
+      finalRate: 1200,
+      by: FRONT_DESK.email,
+      reason: "Walk-in discount",
+    });
+  });
+
+  it("rejects Accounts when creating a booking with a rate override", async () => {
+    vi.mocked(getSessionMember).mockResolvedValue(ACCOUNTS);
+
+    const res = await createBookingFn({
+      data: { ...BASE_INPUT, overrideRatePerNight: 1200 },
+    });
+
+    expect(res.ok).toBe(false);
+  });
+
+  it("ignores a forged rate override on the public guest booking fn", async () => {
+    const res = await createGuestBookingFn({
+      data: {
+        ...BASE_INPUT,
+        source: "direct",
+        overrideRatePerNight: 1,
+        rateOverrideReason: "forged",
+      },
+    });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.booking.revenue.room).toBe(1500 * 2);
+    expect(res.booking.rateOverride).toBeUndefined();
   });
 });

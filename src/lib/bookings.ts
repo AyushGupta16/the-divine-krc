@@ -21,6 +21,7 @@ import type {
   ArrivalItem,
   Booking,
   BookingCollection,
+  BookingRateOverride,
   BookingRevenue,
   BookingSource,
   BookingsPageData,
@@ -479,6 +480,9 @@ export interface NewBookingInput {
   requestLateCheckOut?: boolean;
   /** 0 (or omitted) means no mattress requested. */
   requestExtraMattressQty?: number;
+  /** Admin-only per-night rate override (whole rupees >= 0). Ignored on guest flow. */
+  overrideRatePerNight?: number;
+  rateOverrideReason?: string;
 }
 
 const GUEST_PREFERENCE_SET = new Set<string>(GUEST_PREFERENCES);
@@ -669,6 +673,7 @@ export function createBooking(
   },
   input: NewBookingInput,
   today: string = new Date().toISOString().slice(0, 10),
+  overrideMeta?: { by?: string; at?: string },
 ): Result<{ guest: Guest; booking: Booking }> {
   const name = input.guestName.trim();
   const phone = input.guestPhone.trim();
@@ -741,7 +746,28 @@ export function createBooking(
 
   const nights = nightsBetween(input.checkIn, input.checkOut);
   const roomTypes = resolveRoomTypes(state.rooms ?? defaultRoomTiles(), state.roomTypeOverrides);
-  const pricePerNight = roomTypes.find((rt) => rt.type === input.roomType)!.pricePerNight;
+  const computedRate = roomTypes.find((rt) => rt.type === input.roomType)!.pricePerNight;
+
+  let pricePerNight = computedRate;
+  let rateOverride: BookingRateOverride | undefined;
+  if (input.overrideRatePerNight !== undefined) {
+    if (!Number.isInteger(input.overrideRatePerNight) || input.overrideRatePerNight < 0) {
+      return {
+        ok: false,
+        error: "Per-night rate override must be a whole number of 0 or more.",
+      };
+    }
+    pricePerNight = input.overrideRatePerNight;
+    const reason = input.rateOverrideReason?.trim();
+    rateOverride = {
+      originalRate: computedRate,
+      finalRate: pricePerNight,
+      ...(overrideMeta?.by ? { by: overrideMeta.by } : {}),
+      ...(reason ? { reason } : {}),
+      at: overrideMeta?.at ?? new Date().toISOString(),
+    };
+  }
+
   // `revenue.taxPct` (persisted as `bookings.revenue_tax_pct`, NOT NULL) is a
   // historical record of the rate in force at creation time only — it is
   // read by no invoice or price display. The authoritative rate is always
@@ -783,6 +809,7 @@ export function createBooking(
     batchId: input.batchId,
     specialRequest,
     requestedServices,
+    ...(rateOverride ? { rateOverride } : {}),
   });
 
   return { ok: true, guest, booking };
