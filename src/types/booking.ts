@@ -948,6 +948,8 @@ export interface PricingSettings {
   gst: GstSetting;
   /** Independent of `gst` — the party-hall rate is its own live setting. */
   partyHallGst: GstSetting;
+  /** Whether meal-plan selection is offered on new bookings (missing row defaults to on). */
+  mealPlanEnabled: boolean;
   addOnRates: AddOnRateSetting[];
   partyHallRates: PartyHallRateSetting[];
   /** True while any of the eight placeholder-eligible party-hall rates still
