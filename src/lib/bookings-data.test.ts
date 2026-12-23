@@ -75,6 +75,7 @@ const {
   updateBookingStatusFn,
   setBookingPaymentStatusFn,
   updateGstSettingsFn,
+  updateMealPlanEnabledFn,
   updatePartyHallGstSettingsFn,
   createBookingFn,
   createGuestBookingFn,
@@ -581,6 +582,46 @@ describe("gst rate history", () => {
     expect(data.pricing.gst.pct).toBeGreaterThan(0);
     expect(data.pricing.partyHallGst.pct).toBeGreaterThan(0);
     expect(data.pricing.rooms.length).toBeGreaterThan(0);
+  });
+});
+
+describe("updateMealPlanEnabledFn", () => {
+  const OWNER = {
+    email: "owner@thedivinekrc.in",
+    name: "Owner",
+    role: "Owner" as const,
+  };
+  const FRONT_DESK = {
+    email: "frontdesk@thedivinekrc.in",
+    name: "Front Desk",
+    role: "Front desk" as const,
+  };
+
+  beforeEach(() => {
+    fixtures.mealPlanEnabled = undefined;
+  });
+
+  afterEach(() => {
+    vi.mocked(getSessionMember).mockReset();
+    fixtures.mealPlanEnabled = undefined;
+  });
+
+  it("rejects a Front desk member", async () => {
+    vi.mocked(getSessionMember).mockResolvedValue(FRONT_DESK);
+
+    const res = await updateMealPlanEnabledFn({ data: { enabled: false } });
+
+    expect(res.ok).toBe(false);
+    expect(fixtures.mealPlanEnabled).toBeUndefined();
+  });
+
+  it("allows an Owner to turn meal plans off and updates fixtures.mealPlanEnabled", async () => {
+    vi.mocked(getSessionMember).mockResolvedValue(OWNER);
+
+    const res = await updateMealPlanEnabledFn({ data: { enabled: false } });
+
+    expect(res.ok).toBe(true);
+    expect(fixtures.mealPlanEnabled).toBe(false);
   });
 });
 

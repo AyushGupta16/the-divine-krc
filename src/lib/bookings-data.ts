@@ -76,6 +76,7 @@ import {
   resolvePartyHallGstPct,
   resolvePartyHallRates,
   resolveRequestedService,
+  resolveMealPlanEnabled,
   resolveRoomGstPct,
   resolveRoomTypes,
   sendPartyHallQuote,
@@ -249,6 +250,8 @@ async function load(): Promise<BookingData> {
   const advancePct = resolvePartyHallRates(partyHallRateOverrides).phAdvancePct;
   const gstRateOverride = addOnRows.find((r) => r.id === "gstPct")?.price;
   const partyHallGstRateOverride = addOnRows.find((r) => r.id === "partyHallGstPct")?.price;
+  const mealPlanRow = addOnRows.find((r) => r.id === "mealPlanEnabled");
+  const mealPlanEnabled = mealPlanRow === undefined ? undefined : mealPlanRow.price !== 0;
 
   return {
     guests: guestRows.map(toGuest),
@@ -265,6 +268,7 @@ async function load(): Promise<BookingData> {
     partyHallRateOverrides,
     gstRateOverride,
     partyHallGstRateOverride,
+    mealPlanEnabled,
   };
 }
 
@@ -1060,6 +1064,20 @@ async function upsertPartyHallGstSetting(pct: number): Promise<void> {
     .onConflictDoUpdate({ target: schema.addOnSettings.id, set: { price: pct } });
 }
 
+async function upsertMealPlanEnabledSetting(enabled: boolean): Promise<void> {
+  const conn = db();
+  if (!conn) {
+    noDbInsert();
+    fixtures.mealPlanEnabled = enabled;
+    return;
+  }
+  const price = enabled ? 1 : 0;
+  await conn
+    .insert(schema.addOnSettings)
+    .values({ id: "mealPlanEnabled", label: "Meal plan enabled", price })
+    .onConflictDoUpdate({ target: schema.addOnSettings.id, set: { price } });
+}
+
 /**
  * The true prior rate for a history row's `fromPct` — read fresh rather than
  * trusted from the client, and resolved through the same
@@ -1344,6 +1362,19 @@ export const getGstRatesFn = createServerFn({ method: "GET" }).handler(
     } catch (err) {
       console.error("getGstRatesFn: DB load failed, serving default rates", err);
       return { roomGstPct: resolveRoomGstPct(), partyHallGstPct: resolvePartyHallGstPct() };
+    }
+  },
+);
+
+/** Public read for whether meal-plan selection is enabled on new bookings. */
+export const getMealPlanEnabledFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<boolean> => {
+    try {
+      const current = await load();
+      return resolveMealPlanEnabled(current.mealPlanEnabled);
+    } catch (err) {
+      console.error("getMealPlanEnabledFn: DB load failed, serving default (enabled)", err);
+      return resolveMealPlanEnabled();
     }
   },
 );
@@ -1821,6 +1852,18 @@ export const updatePartyHallGstSettingsFn = createServerFn({ method: "POST" })
       const toPct = Math.round(data.pct);
       await upsertPartyHallGstSetting(toPct);
       await insertGstRateHistory("party_hall", fromPct, toPct, auth.member.email);
+      return { ok: true };
+    }),
+  );
+
+/** Toggle whether meal-plan selection is offered on new bookings. */
+export const updateMealPlanEnabledFn = createServerFn({ method: "POST" })
+  .validator((data: { enabled: boolean }) => data)
+  .handler(({ data }): Promise<Result> =>
+    safely(async () => {
+      const auth = await requireSettingsWriter();
+      if (!auth.ok) return auth;
+      await upsertMealPlanEnabledSetting(data.enabled);
       return { ok: true };
     }),
   );

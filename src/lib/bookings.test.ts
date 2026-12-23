@@ -182,6 +182,21 @@ describe("createBooking", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.booking.mealPlan).toBe("AP");
+    expect(res.booking.totalBill).toBe(computeTotalBill(res.booking.revenue));
+  });
+
+  it("forces mealPlan to EP without changing totalBill when mealPlanEnabled is false", () => {
+    const onRes = createBooking(fixtures, { ...NEW_BOOKING, mealPlan: "AP" }, "2026-08-01");
+    const offRes = createBooking(
+      { ...fixtures, mealPlanEnabled: false },
+      { ...NEW_BOOKING, mealPlan: "AP" },
+      "2026-08-01",
+    );
+    expect(onRes.ok).toBe(true);
+    expect(offRes.ok).toBe(true);
+    if (!onRes.ok || !offRes.ok) return;
+    expect(offRes.booking.mealPlan).toBe("EP");
+    expect(offRes.booking.totalBill).toBe(onRes.booking.totalBill);
   });
 
   it("applies a per-night rate override to room revenue and totalBill, and leaves non-overridden bookings unchanged", () => {

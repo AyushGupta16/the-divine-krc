@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useRouter } from "@tanstack/react-router";
 
 import type { BookingSource, MealPlan, RoomType } from "@/types/booking";
-import { createBookingFn, getRoomTypesFn } from "@/lib/bookings-data";
+import { createBookingFn, getMealPlanEnabledFn, getRoomTypesFn } from "@/lib/bookings-data";
 import { ROOM_TYPES, ROOM_UNITS } from "@/lib/bookings";
 import { Input } from "@/components/ui/input";
 import {
@@ -82,15 +82,17 @@ export function BookingEntryForm({
   const [form, setForm] = useState(EMPTY_FORM);
   const [roomRates, setRoomRates] = useState<Record<RoomType, number>>(DEFAULT_RATES);
   const [ratePerNight, setRatePerNight] = useState(() => String(DEFAULT_RATES[EMPTY_FORM.roomType]));
+  const [mealPlanEnabled, setMealPlanEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void getRoomTypesFn()
-      .then((types) => {
+    void Promise.all([getMealPlanEnabledFn(), getRoomTypesFn()])
+      .then(([enabled, types]) => {
         if (cancelled) return;
+        setMealPlanEnabled(enabled);
         const nextRates = { ...DEFAULT_RATES };
         for (const t of types) nextRates[t.type] = t.pricePerNight;
         setRoomRates(nextRates);
@@ -129,7 +131,7 @@ export function BookingEntryForm({
         checkIn: form.checkIn,
         checkOut: form.checkOut,
         source: form.source,
-        mealPlan: form.mealPlan,
+        mealPlan: mealPlanEnabled ? form.mealPlan : "EP",
         ...(parsedRate !== computedRate
           ? {
               overrideRatePerNight: parsedRate,
@@ -286,7 +288,7 @@ export function BookingEntryForm({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className={mealPlanEnabled ? "grid grid-cols-2 gap-3" : "grid grid-cols-1 gap-3"}>
             <div>
               <span className={LABEL}>Source</span>
               <Select value={form.source} onValueChange={(v: BookingSource) => set("source", v)}>
@@ -302,21 +304,23 @@ export function BookingEntryForm({
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <span className={LABEL}>Meal plan</span>
-              <Select value={form.mealPlan} onValueChange={(v: MealPlan) => set("mealPlan", v)}>
-                <SelectTrigger className={FIELD}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {MEAL_PLAN_OPTIONS.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {mealPlanEnabled && (
+              <div>
+                <span className={LABEL}>Meal plan</span>
+                <Select value={form.mealPlan} onValueChange={(v: MealPlan) => set("mealPlan", v)}>
+                  <SelectTrigger className={FIELD}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MEAL_PLAN_OPTIONS.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
