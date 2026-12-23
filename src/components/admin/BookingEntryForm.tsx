@@ -81,7 +81,9 @@ export function BookingEntryForm({
   const router = useRouter();
   const [form, setForm] = useState(EMPTY_FORM);
   const [roomRates, setRoomRates] = useState<Record<RoomType, number>>(DEFAULT_RATES);
-  const [ratePerNight, setRatePerNight] = useState(() => String(DEFAULT_RATES[EMPTY_FORM.roomType]));
+  const [ratePerNight, setRatePerNight] = useState(() =>
+    String(DEFAULT_RATES[EMPTY_FORM.roomType]),
+  );
   const [mealPlanEnabled, setMealPlanEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

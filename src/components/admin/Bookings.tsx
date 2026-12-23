@@ -134,7 +134,9 @@ function RateOverrideFlag({ rateOverride }: { rateOverride: Booking["rateOverrid
             {formatINR(rateOverride.finalRate)}/nt
           </span>
         </div>
-        {rateOverride.by && <div className="mt-1 text-[11px] text-[#7a746a]">By {rateOverride.by}</div>}
+        {rateOverride.by && (
+          <div className="mt-1 text-[11px] text-[#7a746a]">By {rateOverride.by}</div>
+        )}
         {rateOverride.reason && (
           <div className="mt-1 text-[11.5px] text-warm-gray">{rateOverride.reason}</div>
         )}
