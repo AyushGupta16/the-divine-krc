@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useRouter } from "@tanstack/react-router";
 
 import type { BookingSource, MealPlan, RoomType } from "@/types/booking";
-import { createBookingFn, getMealPlanEnabledFn } from "@/lib/bookings-data";
+import { createBookingFn, getMealPlanEnabledFn, getRoomTypesFn } from "@/lib/bookings-data";
 import { ROOM_TYPES, ROOM_UNITS } from "@/lib/bookings";
 import { Input } from "@/components/ui/input";
 import {
@@ -58,7 +58,12 @@ const EMPTY_FORM = {
   checkOut: "",
   source: "phone" as BookingSource,
   mealPlan: "EP" as MealPlan,
+  rateOverrideReason: "",
 };
+
+const DEFAULT_RATES = Object.fromEntries(
+  ROOM_TYPES.map((rt) => [rt.type, rt.pricePerNight]),
+) as Record<RoomType, number>;
 
 /**
  * The manual-entry drawer (spec 19) — the first form in the admin console that
@@ -75,6 +80,10 @@ export function BookingEntryForm({
 }) {
   const router = useRouter();
   const [form, setForm] = useState(EMPTY_FORM);
+  const [roomRates, setRoomRates] = useState<Record<RoomType, number>>(DEFAULT_RATES);
+  const [ratePerNight, setRatePerNight] = useState(() =>
+    String(DEFAULT_RATES[EMPTY_FORM.roomType]),
+  );
   const [mealPlanEnabled, setMealPlanEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,9 +91,14 @@ export function BookingEntryForm({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void getMealPlanEnabledFn()
-      .then((enabled) => {
-        if (!cancelled) setMealPlanEnabled(enabled);
+    void Promise.all([getMealPlanEnabledFn(), getRoomTypesFn()])
+      .then(([enabled, types]) => {
+        if (cancelled) return;
+        setMealPlanEnabled(enabled);
+        const nextRates = { ...DEFAULT_RATES };
+        for (const t of types) nextRates[t.type] = t.pricePerNight;
+        setRoomRates(nextRates);
+        setRatePerNight(String(nextRates[form.roomType]));
       })
       .catch(() => {});
     return () => {
@@ -96,8 +110,17 @@ export function BookingEntryForm({
     setForm((f) => ({ ...f, [key]: value }));
   }
 
+  const computedRate = roomRates[form.roomType];
+  const parsedRate = Number(ratePerNight);
+  const isRateOverridden =
+    ratePerNight.trim() !== "" && Number.isFinite(parsedRate) && parsedRate !== computedRate;
+
   async function submit() {
     setError(null);
+    if (ratePerNight.trim() === "" || !Number.isInteger(parsedRate) || parsedRate < 0) {
+      setError("Per-night rate must be a whole number of 0 or more.");
+      return;
+    }
     setBusy(true);
     const res = await createBookingFn({
       data: {
@@ -111,6 +134,12 @@ export function BookingEntryForm({
         checkOut: form.checkOut,
         source: form.source,
         mealPlan: mealPlanEnabled ? form.mealPlan : "EP",
+        ...(parsedRate !== computedRate
+          ? {
+              overrideRatePerNight: parsedRate,
+              rateOverrideReason: form.rateOverrideReason.trim() || undefined,
+            }
+          : {}),
       },
     });
     setBusy(false);
@@ -120,6 +149,7 @@ export function BookingEntryForm({
     }
     toast.success(`Booking ${res.booking.id} created.`);
     setForm(EMPTY_FORM);
+    setRatePerNight(String(roomRates[EMPTY_FORM.roomType]));
     onOpenChange(false);
     await router.invalidate();
   }
@@ -200,6 +230,7 @@ export function BookingEntryForm({
                 onValueChange={(v: RoomType) => {
                   set("roomType", v);
                   set("roomNo", "unassigned");
+                  setRatePerNight(String(roomRates[v]));
                 }}
               >
                 <SelectTrigger className={FIELD}>
@@ -290,6 +321,37 @@ export function BookingEntryForm({
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={LABEL} htmlFor="be-rate">
+                Per-night rate (₹)
+              </label>
+              <Input
+                id="be-rate"
+                type="number"
+                min="0"
+                step="1"
+                className={FIELD}
+                value={ratePerNight}
+                onChange={(e) => setRatePerNight(e.target.value)}
+              />
+            </div>
+            {isRateOverridden && (
+              <div>
+                <label className={LABEL} htmlFor="be-rate-reason">
+                  Override reason (optional)
+                </label>
+                <Input
+                  id="be-rate-reason"
+                  className={FIELD}
+                  placeholder={`Standard ₹${computedRate}`}
+                  value={form.rateOverrideReason}
+                  onChange={(e) => set("rateOverrideReason", e.target.value)}
+                />
               </div>
             )}
           </div>

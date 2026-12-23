@@ -7,6 +7,7 @@ import {
   type NewBookingInput,
 } from "@/lib/bookings";
 import { buildPartyHallInvoice, buildRoomInvoice, resolveInvoiceParty } from "@/lib/invoices";
+import { formatINR } from "@/lib/booking-math";
 import { fixtures } from "@/lib/__fixtures__/bookings";
 import type { Booking, Guest } from "@/types/booking";
 
@@ -241,5 +242,16 @@ describe("buildPartyHallInvoice", () => {
     expect(invoice.gstRate).toBe(18);
     expect(invoice.totalRows.some((r) => r.label.includes("GST"))).toBe(true);
     expect(invoice.grandTotal).toBe(53000 + Math.round(53000 * 0.18));
+  });
+
+  it("produces an invoice room line equal to finalRate * nights when a booking has a rate override", () => {
+    const guests: Guest[] = [];
+    const bookings: Booking[] = [];
+    const booking = makeBooking(guests, bookings, { overrideRatePerNight: 1200 });
+
+    const invoice = buildRoomInvoice("INV-TEST-001", "2026-08-01", booking, guests[0]!, GST_PCT);
+    const roomLine = invoice.sections[0]!.lines[0]!;
+    expect(roomLine.amount).toBe(formatINR(1200 * booking.urn));
+    expect(roomLine.rate).toBe(formatINR(1200));
   });
 });
