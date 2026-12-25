@@ -323,7 +323,11 @@ function inr(n: number): string {
 /** "2026-07-13" → "13 Jul". */
 function shortDate(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
 }
 
 const ROOM_TYPE_LABEL: Record<RoomType, string> = {
@@ -1316,6 +1320,7 @@ export function Bookings({
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "UTC",
   });
 
   return (

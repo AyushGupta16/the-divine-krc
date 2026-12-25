@@ -353,8 +353,14 @@ function SidebarAccount({
   );
 }
 
-function greetingFor(date: Date): string {
-  const h = date.getHours();
+const IST_HOUR_FORMAT = new Intl.DateTimeFormat("en-IN", {
+  hour: "numeric",
+  hour12: false,
+  timeZone: "Asia/Kolkata",
+});
+
+export function greetingFor(date: Date): string {
+  const h = Number(IST_HOUR_FORMAT.format(date)) % 24;
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
@@ -381,6 +387,7 @@ function HeaderTitle({ isDashboard, user }: { isDashboard: boolean; user: Sessio
     day: "numeric",
     month: "long",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   });
   return (
     <div className="min-w-0">
