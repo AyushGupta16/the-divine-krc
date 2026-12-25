@@ -932,6 +932,7 @@ function GstRateHistoryList({ history }: { history: GstRateHistoryEntry[] }) {
                 day: "numeric",
                 month: "short",
                 year: "numeric",
+                timeZone: "Asia/Kolkata",
               })}{" "}
               · {h.changedBy ?? "—"}
             </span>
