@@ -67,6 +67,11 @@ export interface BookingRow {
     };
   } | null;
   revenueOtherNote: string | null;
+  originalRatePerNight: number | null;
+  overrideRatePerNight: number | null;
+  rateOverrideBy: string | null;
+  rateOverrideReason: string | null;
+  rateOverrideAt: Date | null;
 }
 
 export function toBooking(r: BookingRow): Booking {
@@ -111,5 +116,15 @@ export function toBooking(r: BookingRow): Booking {
     specialRequest: (r.specialRequest ?? undefined) as GuestRequest | undefined,
     requestedServices: (r.requestedServices ?? undefined) as RequestedServices | undefined,
     revenueOtherNote: r.revenueOtherNote ?? undefined,
+    rateOverride:
+      r.originalRatePerNight != null && r.overrideRatePerNight != null && r.rateOverrideAt != null
+        ? {
+            originalRate: r.originalRatePerNight,
+            finalRate: r.overrideRatePerNight,
+            by: r.rateOverrideBy ?? undefined,
+            reason: r.rateOverrideReason ?? undefined,
+            at: r.rateOverrideAt.toISOString(),
+          }
+        : undefined,
   });
 }

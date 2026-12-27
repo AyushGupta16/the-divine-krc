@@ -52,6 +52,7 @@ export const INVITABLE_ROLES: InvitableRole[] = ["Manager", "Front desk", "Accou
 export type Permission =
   | "bookings:read"
   | "bookings:write"
+  | "booking:rate-override"
   | "rooms:read"
   | "rooms:write"
   | "guests:read"
@@ -64,6 +65,7 @@ export type Permission =
 const ALL: Permission[] = [
   "bookings:read",
   "bookings:write",
+  "booking:rate-override",
   "rooms:read",
   "rooms:write",
   "guests:read",
@@ -83,7 +85,13 @@ const ALL: Permission[] = [
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   Owner: ALL,
   Manager: ALL,
-  "Front desk": ["bookings:read", "bookings:write", "rooms:write", "guests:read"],
+  "Front desk": [
+    "bookings:read",
+    "bookings:write",
+    "booking:rate-override",
+    "rooms:write",
+    "guests:read",
+  ],
   Accounts: ["bookings:read", "rooms:read", "payments:read", "payments:write", "reports:read"],
   Superadmin: ALL,
 };

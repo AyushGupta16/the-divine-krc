@@ -166,10 +166,12 @@ export function Book({
   roomTypes: liveRoomTypes,
   addOnRates,
   gstRates,
+  mealPlanEnabled = true,
 }: {
   roomTypes: PublicRoomType[];
   addOnRates: AddOnRates;
   gstRates: { roomGstPct: number; partyHallGstPct: number };
+  mealPlanEnabled?: boolean;
 }) {
   const [step, setStep] = useState(0);
   const [cart, setCart] = useState<Record<RoomType, number>>(EMPTY_CART);
@@ -269,7 +271,7 @@ export function Book({
             checkIn,
             checkOut,
             source: "direct",
-            mealPlan,
+            mealPlan: mealPlanEnabled ? mealPlan : "EP",
             batchId,
             requestPreferences: preferences,
             requestNote: guest.specialRequests.trim() || undefined,
@@ -389,6 +391,7 @@ export function Book({
           <DetailsStep
             guest={guest}
             setGuest={setGuest}
+            mealPlanEnabled={mealPlanEnabled}
             mealPlan={mealPlan}
             setMealPlan={setMealPlan}
             preferences={preferences}
@@ -813,6 +816,7 @@ function Summary({
 function DetailsStep({
   guest,
   setGuest,
+  mealPlanEnabled,
   mealPlan,
   setMealPlan,
   preferences,
@@ -836,6 +840,7 @@ function DetailsStep({
 }: {
   guest: typeof EMPTY_GUEST;
   setGuest: (v: typeof EMPTY_GUEST) => void;
+  mealPlanEnabled: boolean;
   mealPlan: MealPlan;
   setMealPlan: (v: MealPlan) => void;
   preferences: GuestPreference[];
@@ -927,41 +932,45 @@ function DetailsStep({
           </section>
 
           <TooltipProvider delayDuration={200}>
-            <section>
-              <h3 className={SECTION_TITLE}>Meal plan</h3>
-              <div className="mt-4 grid grid-cols-1 gap-2.25 sm:grid-cols-2">
-                {MEAL_PLAN_OPTIONS.map((opt) => (
-                  <label
-                    key={opt.value}
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-[5px] border px-3.25 py-2.5 text-[13px] transition-colors ${
-                      mealPlan === opt.value ? "border-gold bg-gold/5" : "border-[#e5ddcb] bg-white"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="meal-plan"
-                      value={opt.value}
-                      checked={mealPlan === opt.value}
-                      onChange={() => setMealPlan(opt.value)}
-                      className="mt-0.5 shrink-0 accent-gold"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="font-bold text-obsidian">{opt.value}</span>{" "}
-                      <span className="text-warm-gray">— {opt.description}</span>
-                    </span>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Info
-                          className="mt-0.5 size-3.5 shrink-0 text-[#b3aa96] hover:text-gold"
-                          aria-label={`What is ${opt.value}?`}
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent side="top">{opt.fullForm}</TooltipContent>
-                    </Tooltip>
-                  </label>
-                ))}
-              </div>
-            </section>
+            {mealPlanEnabled && (
+              <section>
+                <h3 className={SECTION_TITLE}>Meal plan</h3>
+                <div className="mt-4 grid grid-cols-1 gap-2.25 sm:grid-cols-2">
+                  {MEAL_PLAN_OPTIONS.map((opt) => (
+                    <label
+                      key={opt.value}
+                      className={`flex cursor-pointer items-start gap-2.5 rounded-[5px] border px-3.25 py-2.5 text-[13px] transition-colors ${
+                        mealPlan === opt.value
+                          ? "border-gold bg-gold/5"
+                          : "border-[#e5ddcb] bg-white"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="meal-plan"
+                        value={opt.value}
+                        checked={mealPlan === opt.value}
+                        onChange={() => setMealPlan(opt.value)}
+                        className="mt-0.5 shrink-0 accent-gold"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="font-bold text-obsidian">{opt.value}</span>{" "}
+                        <span className="text-warm-gray">— {opt.description}</span>
+                      </span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Info
+                            className="mt-0.5 size-3.5 shrink-0 text-[#b3aa96] hover:text-gold"
+                            aria-label={`What is ${opt.value}?`}
+                          />
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{opt.fullForm}</TooltipContent>
+                      </Tooltip>
+                    </label>
+                  ))}
+                </div>
+              </section>
+            )}
 
             <section>
               <h3 className={SECTION_TITLE}>Extra services</h3>

@@ -114,6 +114,37 @@ function RequestFlag({ request }: { request: Booking["specialRequest"] }) {
   );
 }
 
+function RateOverrideFlag({ rateOverride }: { rateOverride: Booking["rateOverride"] }) {
+  if (!rateOverride) return null;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="mt-0.5 block rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-obsidian hover:bg-gold/25"
+        >
+          Rate overridden
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 text-[12px]" align="end">
+        <div className="font-semibold text-obsidian">Rate overridden</div>
+        <div className="mt-1 text-warm-gray">
+          {formatINR(rateOverride.originalRate)}/nt →{" "}
+          <span className="font-semibold text-obsidian">
+            {formatINR(rateOverride.finalRate)}/nt
+          </span>
+        </div>
+        {rateOverride.by && (
+          <div className="mt-1 text-[11px] text-[#7a746a]">By {rateOverride.by}</div>
+        )}
+        {rateOverride.reason && (
+          <div className="mt-1 text-[11.5px] text-warm-gray">{rateOverride.reason}</div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 const SERVICE_LABEL: Record<AddOnServiceKey, string> = {
   earlyCheckIn: "Early check-in",
   lateCheckOut: "Late check-out",
@@ -292,7 +323,11 @@ function inr(n: number): string {
 /** "2026-07-13" → "13 Jul". */
 function shortDate(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
 }
 
 const ROOM_TYPE_LABEL: Record<RoomType, string> = {
@@ -773,7 +808,10 @@ function BookingRow({
         </span>
       </TableCell>
       <TableCell className={cn(cell, "text-warm-gray")}>{meal}</TableCell>
-      <TableCell className={cn(cell, num, "font-semibold")}>{inr(b.revenue.room)}</TableCell>
+      <TableCell className={cn(cell, num, "font-semibold")}>
+        <div>{inr(b.revenue.room)}</div>
+        <RateOverrideFlag rateOverride={b.rateOverride} />
+      </TableCell>
       <TableCell className={cn(cell, num, "text-[#7a746a]")}>
         {inr(b.revenue.earlyCheckIn)}
       </TableCell>
@@ -1282,6 +1320,7 @@ export function Bookings({
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "UTC",
   });
 
   return (

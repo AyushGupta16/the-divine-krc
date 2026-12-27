@@ -21,6 +21,7 @@ import type {
   ArrivalItem,
   Booking,
   BookingCollection,
+  BookingRateOverride,
   BookingRevenue,
   BookingSource,
   BookingsPageData,
@@ -131,6 +132,9 @@ export interface BookingData {
    *  `addon_settings` row (`gstPct`), same "override over default" shape as
    *  the others. Missing falls back to `GST_PCT`. */
   gstRateOverride?: number;
+  /** Whether meal-plan selection is enabled (`addon_settings` row `mealPlanEnabled`,
+   *  price 1 or 0). Missing defaults to `true`. */
+  mealPlanEnabled?: boolean;
   /** Owner-set party-hall GST rate — its own `addon_settings` row
    *  (`partyHallGstPct`), independent of the room rate above so the two can
    *  diverge. Missing falls back to `PARTY_HALL_GST_PCT`. */
@@ -479,6 +483,9 @@ export interface NewBookingInput {
   requestLateCheckOut?: boolean;
   /** 0 (or omitted) means no mattress requested. */
   requestExtraMattressQty?: number;
+  /** Admin-only per-night rate override (whole rupees >= 0). Ignored on guest flow. */
+  overrideRatePerNight?: number;
+  rateOverrideReason?: string;
 }
 
 const GUEST_PREFERENCE_SET = new Set<string>(GUEST_PREFERENCES);
@@ -666,9 +673,11 @@ export function createBooking(
     rooms?: RoomTile[];
     roomTypeOverrides?: BookingData["roomTypeOverrides"];
     gstRateOverride?: BookingData["gstRateOverride"];
+    mealPlanEnabled?: BookingData["mealPlanEnabled"];
   },
   input: NewBookingInput,
   today: string = new Date().toISOString().slice(0, 10),
+  overrideMeta?: { by?: string; at?: string },
 ): Result<{ guest: Guest; booking: Booking }> {
   const name = input.guestName.trim();
   const phone = input.guestPhone.trim();
@@ -741,7 +750,28 @@ export function createBooking(
 
   const nights = nightsBetween(input.checkIn, input.checkOut);
   const roomTypes = resolveRoomTypes(state.rooms ?? defaultRoomTiles(), state.roomTypeOverrides);
-  const pricePerNight = roomTypes.find((rt) => rt.type === input.roomType)!.pricePerNight;
+  const computedRate = roomTypes.find((rt) => rt.type === input.roomType)!.pricePerNight;
+
+  let pricePerNight = computedRate;
+  let rateOverride: BookingRateOverride | undefined;
+  if (input.overrideRatePerNight !== undefined) {
+    if (!Number.isInteger(input.overrideRatePerNight) || input.overrideRatePerNight < 0) {
+      return {
+        ok: false,
+        error: "Per-night rate override must be a whole number of 0 or more.",
+      };
+    }
+    pricePerNight = input.overrideRatePerNight;
+    const reason = input.rateOverrideReason?.trim();
+    rateOverride = {
+      originalRate: computedRate,
+      finalRate: pricePerNight,
+      ...(overrideMeta?.by ? { by: overrideMeta.by } : {}),
+      ...(reason ? { reason } : {}),
+      at: overrideMeta?.at ?? new Date().toISOString(),
+    };
+  }
+
   // `revenue.taxPct` (persisted as `bookings.revenue_tax_pct`, NOT NULL) is a
   // historical record of the rate in force at creation time only — it is
   // read by no invoice or price display. The authoritative rate is always
@@ -775,7 +805,7 @@ export function createBooking(
     checkOut: input.checkOut,
     urn: nights,
     source: input.source,
-    mealPlan: input.mealPlan,
+    mealPlan: resolveMealPlanEnabled(state.mealPlanEnabled) ? input.mealPlan : "EP",
     revenue,
     collection,
     status: "pending_payment",
@@ -783,6 +813,7 @@ export function createBooking(
     batchId: input.batchId,
     specialRequest,
     requestedServices,
+    ...(rateOverride ? { rateOverride } : {}),
   });
 
   return { ok: true, guest, booking };
@@ -2178,6 +2209,11 @@ export function resolveRoomGstPct(override?: BookingData["gstRateOverride"]): nu
  *  default" shape. Missing falls back to `PARTY_HALL_GST_PCT`. */
 export function resolvePartyHallGstPct(override?: BookingData["partyHallGstRateOverride"]): number {
   return override ?? PARTY_HALL_GST_PCT;
+}
+
+/** Whether meal-plan selection is enabled; a missing setting defaults to on. */
+export function resolveMealPlanEnabled(value?: BookingData["mealPlanEnabled"]): boolean {
+  return value ?? true;
 }
 
 /**
@@ -3851,6 +3887,7 @@ export async function getSettingsPageData(
       tariffs: tariffSettings(roomTypes),
       gst: gstSetting(resolveRoomGstPct(data.gstRateOverride)),
       partyHallGst: gstSetting(resolvePartyHallGstPct(data.partyHallGstRateOverride)),
+      mealPlanEnabled: resolveMealPlanEnabled(data.mealPlanEnabled),
       addOnRates: addOnRateSettings(resolveAddOnRates(data.addOnRateOverrides)),
       partyHallRates: partyHallRateSettings(partyHallRates),
       partyHallRatesArePlaceholder: PARTY_HALL_PLACEHOLDER_KEYS.some(

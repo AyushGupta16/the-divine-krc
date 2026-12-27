@@ -134,6 +134,14 @@ export const bookings = pgTable("bookings", {
    *  charge can't silently erase the first one's label. Null until the first
    *  charge lands. */
   revenueOtherNote: text("revenue_other_note"),
+
+  /** Per-booking per-night rate override (admin manual/walk-in entry only).
+   *  All nullable so existing bookings are unaffected. */
+  originalRatePerNight: integer("original_rate_per_night"),
+  overrideRatePerNight: integer("override_rate_per_night"),
+  rateOverrideBy: text("rate_override_by"),
+  rateOverrideReason: text("rate_override_reason"),
+  rateOverrideAt: timestamp("rate_override_at", { withTimezone: true }),
 });
 
 export const partyHallEnquiries = pgTable("party_hall_enquiries", {

@@ -182,6 +182,58 @@ describe("createBooking", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.booking.mealPlan).toBe("AP");
+    expect(res.booking.totalBill).toBe(computeTotalBill(res.booking.revenue));
+  });
+
+  it("forces mealPlan to EP without changing totalBill when mealPlanEnabled is false", () => {
+    const onRes = createBooking(fixtures, { ...NEW_BOOKING, mealPlan: "AP" }, "2026-08-01");
+    const offRes = createBooking(
+      { ...fixtures, mealPlanEnabled: false },
+      { ...NEW_BOOKING, mealPlan: "AP" },
+      "2026-08-01",
+    );
+    expect(onRes.ok).toBe(true);
+    expect(offRes.ok).toBe(true);
+    if (!onRes.ok || !offRes.ok) return;
+    expect(offRes.booking.mealPlan).toBe("EP");
+    expect(offRes.booking.totalBill).toBe(onRes.booking.totalBill);
+  });
+
+  it("applies a per-night rate override to room revenue and totalBill, and leaves non-overridden bookings unchanged", () => {
+    const baseRes = createBooking(fixtures, NEW_BOOKING, "2026-08-01");
+    const overrideRes = createBooking(
+      fixtures,
+      { ...NEW_BOOKING, overrideRatePerNight: 1200, rateOverrideReason: "Corporate repeat" },
+      "2026-08-01",
+      { by: "frontdesk@thedivinekrc.in", at: "2026-08-01T10:00:00.000Z" },
+    );
+
+    expect(baseRes.ok).toBe(true);
+    expect(overrideRes.ok).toBe(true);
+    if (!baseRes.ok || !overrideRes.ok) return;
+
+    expect(baseRes.booking.rateOverride).toBeUndefined();
+    expect(baseRes.booking.revenue.room).toBe(1500 * 2);
+
+    expect(overrideRes.booking.revenue.room).toBe(1200 * 2);
+    expect(overrideRes.booking.totalBill).toBe(computeTotalBill(overrideRes.booking.revenue));
+    expect(overrideRes.booking.collection.pending).toBe(overrideRes.booking.totalBill);
+    expect(overrideRes.booking.rateOverride).toEqual({
+      originalRate: 1500,
+      finalRate: 1200,
+      by: "frontdesk@thedivinekrc.in",
+      reason: "Corporate repeat",
+      at: "2026-08-01T10:00:00.000Z",
+    });
+  });
+
+  it("rejects negative or non-integer overrideRatePerNight values", () => {
+    expect(
+      createBooking(fixtures, { ...NEW_BOOKING, overrideRatePerNight: -1 }, "2026-08-01").ok,
+    ).toBe(false);
+    expect(
+      createBooking(fixtures, { ...NEW_BOOKING, overrideRatePerNight: 1250.5 }, "2026-08-01").ok,
+    ).toBe(false);
   });
 
   it("stores preferences + note together as one specialRequest object", () => {
