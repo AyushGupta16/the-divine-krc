@@ -23,6 +23,7 @@ import { GUEST_PREFERENCES } from "@/types/booking";
 import { ROOM_TYPES, type AddOnRates, type RoomTypeInfo } from "@/lib/bookings";
 import { computeTotalBill, formatINR, urn } from "@/lib/booking-math";
 import {
+  checkAvailabilityFn,
   createGuestBookingFn,
   createRazorpayOrderFn,
   verifyRazorpayPaymentFn,
@@ -250,6 +251,27 @@ export function Book({
     if (roomCount === 0) return;
     setError(null);
     setBusy(true);
+
+    // Pre-check full requested room count per room type BEFORE creating any
+    // booking row, so a partial batch is never created when rooms are short.
+    for (const line of cartLines) {
+      const check = await checkAvailabilityFn({
+        data: {
+          checkIn,
+          checkOut,
+          rooms: line.qty,
+          roomType: line.type,
+        },
+      });
+      if (!check.available) {
+        setBusy(false);
+        setError(
+          `Not enough ${line.name} rooms available for the selected dates. Please adjust your selection.`,
+        );
+        return;
+      }
+    }
+
     const guestName = `${guest.firstName} ${guest.lastName}`.trim();
     const batchId = crypto.randomUUID();
     const created: Booking[] = [];

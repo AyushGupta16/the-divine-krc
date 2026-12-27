@@ -155,6 +155,9 @@ function DayDetailsCardContent({
 
       <div className="mt-3.5 flex flex-none flex-col gap-2">
         <StatRow label="Rooms occupied" value={`${details.occupied}/${details.total}`} />
+        {details.blocked && details.blocked > 0 ? (
+          <StatRow label="Blocked" value={`${details.blocked} blocked`} />
+        ) : null}
         <StatRow label="Arrivals" value={details.arrivals} />
         <StatRow label="Departures" value={details.departures} />
       </div>

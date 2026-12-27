@@ -1336,7 +1336,7 @@ export const createGuestBookingFn = createServerFn({ method: "POST" })
  * the guest's time in the `/book` flow before falling back to WhatsApp.
  */
 export const checkAvailabilityFn = createServerFn({ method: "POST" })
-  .validator((data: AvailabilityQuery) => data)
+  .validator((data: AvailabilityQuery & { roomType?: RoomType }) => data)
   .handler(async ({ data }): Promise<{ available: boolean }> => {
     const current = await load();
     return { available: checkAvailability(current, data) };

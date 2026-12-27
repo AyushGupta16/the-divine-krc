@@ -2576,10 +2576,8 @@ export function getCalendarDayDetails(data: BookingData, date: string): Calendar
   const rooms = data.rooms ?? defaultRoomTiles();
   const maintenanceRooms = rooms.filter((r) => r.status === "maintenance").length;
   const total = rooms.length - maintenanceRooms;
-  const occupied = Math.min(
-    total,
-    occupiedRoomsOn(data.bookings, date).size + blockedRoomCountOn(data.inventoryBlocks, date),
-  );
+  const blocked = blockedRoomCountOn(data.inventoryBlocks, date);
+  const occupied = Math.min(total, occupiedRoomsOn(data.bookings, date).size + blocked);
   const pct = total > 0 ? Math.round((occupied / total) * 100) : 0;
 
   const event = data.partyHall.find((e) => e.date === date && isUpcomingEvent(e));
@@ -2589,6 +2587,7 @@ export function getCalendarDayDetails(data: BookingData, date: string): Calendar
     occupied,
     total,
     pct,
+    blocked,
     arrivals: arrivalsOn(data.bookings, date).length,
     departures: departuresOn(data.bookings, date).length,
     event: event ? `${event.title} · ${event.guests} pax` : null,

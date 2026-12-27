@@ -533,6 +533,8 @@ export interface CalendarDayDetails {
   departures: number;
   /** Party-hall event headline, same string the cell's pill shows. */
   event: string | null;
+  /** Manual inventory blocks overlapping this date (optional for old fixtures). */
+  blocked?: number;
   /** Sorted by room number, for the "+{n} more" truncation to be stable. */
   inHouseGuests: InHouseGuest[];
 }

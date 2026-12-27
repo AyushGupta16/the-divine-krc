@@ -10,9 +10,16 @@ import { can } from "@/lib/team";
 import { OTA_BOOKING_SOURCES, type Booking, type InventoryBlock, type RoomTile } from "@/types/booking";
 
 const ROOMS: RoomTile[] = [
-  { no: "101", floor: 1, type: "deluxe", status: "available", detail: "Ready" },
-  { no: "102", floor: 1, type: "deluxe", status: "available", detail: "Ready" },
-  { no: "201", floor: 2, type: "deluxe_balcony", status: "available", detail: "Ready" },
+  { no: "101", floor: 1, type: "deluxe", status: "available", detail: "Ready", sizeSqm: null },
+  { no: "102", floor: 1, type: "deluxe", status: "available", detail: "Ready", sizeSqm: null },
+  {
+    no: "201",
+    floor: 2,
+    type: "deluxe_balcony",
+    status: "available",
+    detail: "Ready",
+    sizeSqm: null,
+  },
 ];
 
 const block = (overrides: Partial<InventoryBlock> = {}): InventoryBlock => ({
@@ -93,9 +100,9 @@ describe("availableRoomsOn & checkAvailability with inventoryBlocks", () => {
 
   it("rejects a 3-room request when only 2 rooms are free", () => {
     const rooms: RoomTile[] = [
-      { no: "101", floor: 1, type: "deluxe", status: "available", detail: "Ready" },
-      { no: "102", floor: 1, type: "deluxe", status: "available", detail: "Ready" },
-      { no: "103", floor: 1, type: "deluxe", status: "available", detail: "Ready" },
+      { no: "101", floor: 1, type: "deluxe", status: "available", detail: "Ready", sizeSqm: null },
+      { no: "102", floor: 1, type: "deluxe", status: "available", detail: "Ready", sizeSqm: null },
+      { no: "103", floor: 1, type: "deluxe", status: "available", detail: "Ready", sizeSqm: null },
     ];
     const state = {
       rooms,
