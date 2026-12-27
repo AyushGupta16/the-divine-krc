@@ -53,6 +53,7 @@ export type Permission =
   | "bookings:read"
   | "bookings:write"
   | "booking:rate-override"
+  | "inventory:block"
   | "rooms:read"
   | "rooms:write"
   | "guests:read"
@@ -66,6 +67,7 @@ const ALL: Permission[] = [
   "bookings:read",
   "bookings:write",
   "booking:rate-override",
+  "inventory:block",
   "rooms:read",
   "rooms:write",
   "guests:read",
@@ -89,6 +91,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "bookings:read",
     "bookings:write",
     "booking:rate-override",
+    "inventory:block",
     "rooms:write",
     "guests:read",
   ],

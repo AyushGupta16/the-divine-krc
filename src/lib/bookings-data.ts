@@ -40,6 +40,7 @@ import { and, desc, eq } from "drizzle-orm";
 
 import {
   assignBookingRoom,
+  availableRoomsOn,
   cancelGuestBooking,
   cancelPartyHallEvent,
   canDeleteRoom,
@@ -83,6 +84,7 @@ import {
   updateGuest,
   validateAddRoom,
   validateGstPct,
+  validateInventoryBlock,
   withAdvance,
   withTier,
   withTotal,
@@ -92,6 +94,7 @@ import {
   type GuestBookingLookup,
   type NewBookingInput,
   type NewGuestInput,
+  type NewInventoryBlockInput,
   type NewPartyHallEnquiryInput,
   type RoomTypeInfo,
 } from "@/lib/bookings";
@@ -107,6 +110,7 @@ import {
 import * as schema from "@/lib/schema";
 import { can, type Result } from "@/lib/team";
 import { toBooking } from "@/lib/booking-mappers";
+import { OTA_BOOKING_SOURCES } from "@/types/booking";
 import type {
   AddOnServiceKey,
   Booking,
@@ -118,6 +122,7 @@ import type {
   Guest,
   GuestsPageData,
   GstRateHistoryEntry,
+  InventoryBlock,
   PartyHallEnquiry,
   PartyHallPageData,
   PartyHallRateKey,
@@ -220,7 +225,10 @@ async function load(): Promise<BookingData> {
           "(The marketing site does not read the database and is unaffected.)",
       );
     }
-    return fixtures;
+    return {
+      ...fixtures,
+      inventoryBlocks: fixtures.inventoryBlocks ?? fixtureInventoryBlocks,
+    };
   }
 
   // ORDER BY on every one of them. Postgres guarantees nothing about row order
@@ -229,15 +237,23 @@ async function load(): Promise<BookingData> {
   // order (see `bookingNumber` and the sorts in `bookings.ts`), so this is not
   // what makes the screens deterministic; it is what stops the *query* from
   // being a coin flip, which matters the moment anyone debugs one or pages it.
-  const [guestRows, bookingRows, partyHallRows, roomRows, roomTypeRows, addOnRows] =
-    await Promise.all([
-      conn.select().from(schema.guests).orderBy(schema.guests.id),
-      conn.select().from(schema.bookings).orderBy(schema.bookings.id),
-      conn.select().from(schema.partyHallEnquiries).orderBy(schema.partyHallEnquiries.id),
-      conn.select().from(schema.rooms).orderBy(schema.rooms.no),
-      conn.select().from(schema.roomTypeSettings).orderBy(schema.roomTypeSettings.type),
-      conn.select().from(schema.addOnSettings).orderBy(schema.addOnSettings.id),
-    ]);
+  const [
+    guestRows,
+    bookingRows,
+    partyHallRows,
+    roomRows,
+    roomTypeRows,
+    addOnRows,
+    inventoryBlockRows,
+  ] = await Promise.all([
+    conn.select().from(schema.guests).orderBy(schema.guests.id),
+    conn.select().from(schema.bookings).orderBy(schema.bookings.id),
+    conn.select().from(schema.partyHallEnquiries).orderBy(schema.partyHallEnquiries.id),
+    conn.select().from(schema.rooms).orderBy(schema.rooms.no),
+    conn.select().from(schema.roomTypeSettings).orderBy(schema.roomTypeSettings.type),
+    conn.select().from(schema.addOnSettings).orderBy(schema.addOnSettings.id),
+    conn.select().from(schema.inventoryBlocks).orderBy(schema.inventoryBlocks.startDate),
+  ]);
 
   // Every addon_settings row lands in both maps — room add-on ids and Party
   // Hall rate ids never collide, and each resolver only ever reads its own keys.
@@ -269,6 +285,16 @@ async function load(): Promise<BookingData> {
     gstRateOverride,
     partyHallGstRateOverride,
     mealPlanEnabled,
+    inventoryBlocks: inventoryBlockRows.map((r) => ({
+      id: r.id,
+      roomType: r.roomType as InventoryBlock["roomType"],
+      startDate: r.startDate,
+      endDate: r.endDate,
+      roomCount: r.roomCount,
+      reason: r.reason ?? undefined,
+      createdBy: r.createdBy,
+      createdAt: r.createdAt.toISOString(),
+    })),
   };
 }
 
@@ -1190,6 +1216,26 @@ export const createBookingFn = createServerFn({ method: "POST" })
     }
 
     const current = await load();
+
+    // Enforce availability for every source EXCEPT OTA sources (which are
+    // already confirmed on the OTA). Note: neon-http is stateless HTTP mode,
+    // so this check-then-insert is NOT atomic; two concurrent requests that
+    // load state before either inserts can both pass and oversell.
+    if (!OTA_BOOKING_SOURCES.has(data.source)) {
+      const available = checkAvailability(current, {
+        checkIn: data.checkIn,
+        checkOut: data.checkOut,
+        rooms: 1,
+        roomType: data.roomType,
+      });
+      if (!available) {
+        return {
+          ok: false,
+          error: "No rooms of this type are available for the selected dates.",
+        };
+      }
+    }
+
     const res = createBooking(current, data, undefined, {
       by: auth.member.email,
       at: new Date().toISOString(),
@@ -1254,6 +1300,24 @@ export const createGuestBookingFn = createServerFn({ method: "POST" })
   .validator((data: NewBookingInput) => data)
   .handler(async ({ data }): Promise<Result<{ booking: Booking }>> => {
     const current = await load();
+
+    // Guest bookings are always enforced against live availability (bookings
+    // + inventory blocks). Note: neon-http is stateless HTTP mode, so this
+    // check-then-insert is NOT atomic; two concurrent requests that load state
+    // before either inserts can both pass and oversell.
+    const available = checkAvailability(current, {
+      checkIn: data.checkIn,
+      checkOut: data.checkOut,
+      rooms: 1,
+      roomType: data.roomType,
+    });
+    if (!available) {
+      return {
+        ok: false,
+        error: "Sorry, this room type is sold out for the selected dates.",
+      };
+    }
+
     // Public guest flow may never supply a per-night rate override.
     const res = createBooking(current, {
       ...data,
@@ -2048,3 +2112,104 @@ export const sidebarCounts = createServerFn({ method: "GET" }).handler(
     };
   },
 );
+
+const fixtureInventoryBlocks: InventoryBlock[] = [];
+
+async function loadInventoryBlocks(): Promise<InventoryBlock[]> {
+  const conn = db();
+  if (!conn) return [...fixtureInventoryBlocks];
+  const rows = await conn
+    .select()
+    .from(schema.inventoryBlocks)
+    .orderBy(schema.inventoryBlocks.startDate);
+  return rows.map((r) => ({
+    id: r.id,
+    roomType: r.roomType as InventoryBlock["roomType"],
+    startDate: r.startDate,
+    endDate: r.endDate,
+    roomCount: r.roomCount,
+    reason: r.reason ?? undefined,
+    createdBy: r.createdBy,
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+/**
+ * List all inventory blocks (read-only for signed-in staff).
+ */
+export const listInventoryBlocksFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<InventoryBlock[]> => {
+    const member = await getSessionMember();
+    if (!member) return [];
+    return loadInventoryBlocks();
+  },
+);
+
+/**
+ * Create an inventory block. Enforces `inventory:block` server-side
+ * (Owner, Manager, Superadmin, Front desk — not Accounts).
+ * Note: neon-http is stateless HTTP mode, so the validate-then-insert is
+ * NOT atomic; two concurrent requests can both pass and over-block.
+ */
+export const createInventoryBlockFn = createServerFn({ method: "POST" })
+  .validator((data: NewInventoryBlockInput) => data)
+  .handler(async ({ data }): Promise<Result<{ block: InventoryBlock }>> => {
+    const member = await requireServerPermission("inventory:block");
+
+    const current = await load();
+    const blocks = await loadInventoryBlocks();
+    const check = validateInventoryBlock({ ...current, inventoryBlocks: blocks }, data);
+    if (!check.ok) return check;
+
+    const id = `blk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date();
+    const block: InventoryBlock = {
+      id,
+      roomType: data.roomType,
+      startDate: data.startDate,
+      endDate: data.endDate,
+      roomCount: data.roomCount,
+      reason: data.reason?.trim() || undefined,
+      createdBy: member.email,
+      createdAt: now.toISOString(),
+    };
+
+    const conn = db();
+    if (!conn) {
+      fixtureInventoryBlocks.push(block);
+      return { ok: true, block };
+    }
+
+    await conn.insert(schema.inventoryBlocks).values({
+      id: block.id,
+      roomType: block.roomType,
+      startDate: block.startDate,
+      endDate: block.endDate,
+      roomCount: block.roomCount,
+      reason: block.reason ?? null,
+      createdBy: block.createdBy,
+      createdAt: now,
+    });
+
+    return { ok: true, block };
+  });
+
+/**
+ * Delete an inventory block by ID. Enforces `inventory:block` server-side.
+ */
+export const deleteInventoryBlockFn = createServerFn({ method: "POST" })
+  .validator((data: { id: string }) => data)
+  .handler(async ({ data }): Promise<Result<{ id: string }>> => {
+    await requireServerPermission("inventory:block");
+
+    const conn = db();
+    if (!conn) {
+      const idx = fixtureInventoryBlocks.findIndex((b) => b.id === data.id);
+      if (idx === -1) return { ok: false, error: "Inventory block not found." };
+      fixtureInventoryBlocks.splice(idx, 1);
+      return { ok: true, id: data.id };
+    }
+
+    await conn.delete(schema.inventoryBlocks).where(eq(schema.inventoryBlocks.id, data.id));
+    return { ok: true, id: data.id };
+  });

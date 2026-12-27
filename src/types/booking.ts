@@ -10,6 +10,25 @@ export type RoomType = "deluxe" | "deluxe_balcony";
 export type BookingSource =
   "direct" | "walk_in" | "phone" | "booking_com" | "makemytrip" | "goibibo" | "agoda" | "oyo";
 
+export const OTA_BOOKING_SOURCES: ReadonlySet<BookingSource> = new Set([
+  "booking_com",
+  "makemytrip",
+  "goibibo",
+  "agoda",
+  "oyo",
+]);
+
+export interface InventoryBlock {
+  id: string;
+  roomType: RoomType;
+  startDate: string; // YYYY-MM-DD, inclusive
+  endDate: string; // YYYY-MM-DD, exclusive (checkout day)
+  roomCount: number; // integer >= 1
+  reason?: string;
+  createdBy: string; // member email
+  createdAt: string; // ISO timestamp
+}
+
 export type MealPlan = "EP" | "CP" | "MAP" | "AP";
 
 /** The exact, owner-confirmed, fulfillable preference set (#67) — no options

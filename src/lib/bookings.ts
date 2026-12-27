@@ -37,6 +37,7 @@ import type {
   GuestsPageData,
   GuestStat,
   GuestTier,
+  InventoryBlock,
   Occupancy,
   OccupancyBand,
   OtaSettlement,
@@ -112,10 +113,12 @@ export interface BookingData {
   bookings: Booking[];
   guests: Guest[];
   partyHall: PartyHallEnquiry[];
-  /** The physical floor board. Falls back to the default 14-room inventory
+  /** Physical floor board. Falls back to the default 14-room inventory
    *  (`ROOM_UNITS`) when omitted, which is what every existing test that
    *  builds a partial `BookingData` still gets. */
   rooms?: RoomTile[];
+  /** Manual room-type inventory blocks (e.g. OTA holds). */
+  inventoryBlocks?: InventoryBlock[];
   /** Per-type area/rate overrides. `count` is never one of these — it is
    *  always derived from `rooms`. */
   roomTypeOverrides?: Partial<
@@ -1363,6 +1366,78 @@ export interface AvailabilityQuery {
 }
 
 /**
+ * Number of sellable rooms on a given ISO date (`YYYY-MM-DD`).
+ * Counts physical rooms (optionally filtered by `roomType`), minus occupying
+ * bookings overlapping `[checkIn, checkOut)`, minus overlapping inventory blocks
+ * `[startDate, endDate)` (checkout / endDate exclusive).
+ */
+export function availableRoomsOn(
+  data: { bookings: Booking[]; rooms?: RoomTile[]; inventoryBlocks?: InventoryBlock[] },
+  date: string,
+  roomType?: RoomType,
+): number {
+  const allRooms = data.rooms ?? ROOM_UNITS;
+  const totalRooms = roomType
+    ? allRooms.filter((r) => r.type === roomType).length
+    : allRooms.length;
+
+  const occupied = data.bookings.filter(
+    (b) =>
+      OCCUPYING_STATUSES.has(b.status) &&
+      (!roomType || b.roomType === roomType) &&
+      b.checkIn <= date &&
+      date < b.checkOut,
+  ).length;
+
+  const blocked = (data.inventoryBlocks ?? []).reduce((sum, blk) => {
+    if (roomType && blk.roomType !== roomType) return sum;
+    if (blk.startDate <= date && date < blk.endDate) return sum + blk.roomCount;
+    return sum;
+  }, 0);
+
+  return Math.max(0, totalRooms - occupied - blocked);
+}
+
+export interface NewInventoryBlockInput {
+  roomType: RoomType;
+  startDate: string; // YYYY-MM-DD, inclusive
+  endDate: string; // YYYY-MM-DD, exclusive
+  roomCount: number;
+  reason?: string;
+}
+
+/**
+ * Validates a new inventory block against dates, room count, and free rooms
+ * on every night in `[startDate, endDate)`.
+ */
+export function validateInventoryBlock(
+  data: { bookings: Booking[]; rooms?: RoomTile[]; inventoryBlocks?: InventoryBlock[] },
+  input: NewInventoryBlockInput,
+): { ok: true } | { ok: false; error: string } {
+  if (!input.startDate || !input.endDate || input.endDate <= input.startDate) {
+    return { ok: false, error: "End date must be after start date." };
+  }
+  if (!Number.isInteger(input.roomCount) || input.roomCount < 1) {
+    return { ok: false, error: "Room count must be an integer of at least 1." };
+  }
+
+  const nights = nightsBetween(input.startDate, input.endDate);
+  for (let i = 0; i < nights; i++) {
+    const onDate = new Date(`${input.startDate}T00:00:00Z`);
+    onDate.setUTCDate(onDate.getUTCDate() + i);
+    const dateStr = onDate.toISOString().slice(0, 10);
+    const free = availableRoomsOn(data, dateStr, input.roomType);
+    if (input.roomCount > free) {
+      return {
+        ok: false,
+        error: `Only ${free} ${input.roomType} room${free === 1 ? "" : "s"} free on ${dateStr}.`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/**
  * Whether `rooms` more stays can be sold over the whole `[checkIn, checkOut)`
  * span. Counts every occupying booking that overlaps a given night, not just
  * ones with a `roomNo` assigned — guest self-service bookings never get one
@@ -1370,8 +1445,8 @@ export interface AvailabilityQuery {
  * rooms would undercount and let the bar oversell.
  */
 export function checkAvailability(
-  data: { bookings: Booking[]; rooms?: RoomTile[] },
-  query: AvailabilityQuery,
+  data: { bookings: Booking[]; rooms?: RoomTile[]; inventoryBlocks?: InventoryBlock[] },
+  query: AvailabilityQuery & { roomType?: RoomType },
 ): boolean {
   if (!query.checkIn || !query.checkOut || query.checkOut <= query.checkIn) return false;
   if (query.rooms < 1) return false;
@@ -1382,11 +1457,7 @@ export function checkAvailability(
     onDate.setUTCDate(onDate.getUTCDate() + i);
     const dateStr = onDate.toISOString().slice(0, 10);
 
-    const occupied = data.bookings.filter(
-      (b) => OCCUPYING_STATUSES.has(b.status) && b.checkIn <= dateStr && dateStr < b.checkOut,
-    ).length;
-
-    if ((data.rooms ?? ROOM_UNITS).length - occupied < query.rooms) return false;
+    if (availableRoomsOn(data, dateStr, query.roomType) < query.rooms) return false;
   }
   return true;
 }
@@ -1732,35 +1803,59 @@ export async function getAvailableRoomCount(
   today: string = new Date().toISOString().slice(0, 10),
 ): Promise<number> {
   const tiles = liveRoomTiles(data.rooms ?? defaultRoomTiles(), data.bookings, data.guests, today);
-  return countTiles(tiles, "available");
+  const blocked = blockedRoomCountOn(data.inventoryBlocks, today);
+  return Math.max(0, countTiles(tiles, "available") - blocked);
+}
+
+function blockedRoomCountOn(
+  blocks: InventoryBlock[] | undefined,
+  onDate: string,
+  roomType?: RoomType,
+): number {
+  return (blocks ?? []).reduce((sum, blk) => {
+    if (roomType && blk.roomType !== roomType) return sum;
+    if (blk.startDate <= onDate && onDate < blk.endDate) return sum + blk.roomCount;
+    return sum;
+  }, 0);
 }
 
 /**
- * Tonight's occupancy, derived whole from the floor board: the percentage, the
- * per-type splits and the vacant count all fall out of the tiles, so the card
- * cannot contradict the Rooms screen or itself. Only the party-hall line is
- * still seeded (see below).
- *
- * The tiles passed in are expected to already be `liveRoomTiles`'s output —
- * this function itself has no opinion on where "occupied" comes from.
+ * Tonight's occupancy, derived whole from the floor board + overlapping
+ * inventory blocks: blocked rooms count as occupied so the donut and per-type
+ * splits cannot contradict availability.
  */
-function occupancyNow(tiles: RoomTile[] = defaultRoomTiles()): Occupancy {
-  const occupied = countTiles(tiles, "occupied");
+function occupancyNow(
+  tiles: RoomTile[] = defaultRoomTiles(),
+  inventoryBlocks?: InventoryBlock[],
+  today?: string,
+): Occupancy {
   const total = tiles.length;
+  const deluxeTotal = tiles.filter((t) => t.type === "deluxe").length;
+  const balconyTotal = tiles.filter((t) => t.type === "deluxe_balcony").length;
+
+  const deluxeBlocked = today ? blockedRoomCountOn(inventoryBlocks, today, "deluxe") : 0;
+  const balconyBlocked = today ? blockedRoomCountOn(inventoryBlocks, today, "deluxe_balcony") : 0;
+
+  const deluxeOccupied = Math.min(deluxeTotal, countTiles(tiles, "occupied", "deluxe") + deluxeBlocked);
+  const balconyOccupied = Math.min(
+    balconyTotal,
+    countTiles(tiles, "occupied", "deluxe_balcony") + balconyBlocked,
+  );
+  const occupied = Math.min(total, deluxeOccupied + balconyOccupied);
 
   return {
     occupied,
     total,
-    pct: Math.round((occupied / total) * 100),
+    pct: total > 0 ? Math.round((occupied / total) * 100) : 0,
     deluxe: {
-      occupied: countTiles(tiles, "occupied", "deluxe"),
-      total: tiles.filter((t) => t.type === "deluxe").length,
+      occupied: deluxeOccupied,
+      total: deluxeTotal,
     },
     deluxeBalcony: {
-      occupied: countTiles(tiles, "occupied", "deluxe_balcony"),
-      total: tiles.filter((t) => t.type === "deluxe_balcony").length,
+      occupied: balconyOccupied,
+      total: balconyTotal,
     },
-    // Vacant means "nobody in it" — cleaning and maintenance rooms included.
+    // Vacant means "nobody in it / not blocked".
     vacant: total - occupied,
     // FIXME: still seeded, and it disagrees with the pipeline — PH-20260822-007
     // ("Reception — Priya & Arjun", 22 Aug) is an *enquiry*, not a booking, so
@@ -1847,6 +1942,8 @@ export async function getDashboardData(
     unassignedRooms,
     occupancy: occupancyNow(
       liveRoomTiles(data.rooms ?? defaultRoomTiles(), data.bookings, data.guests, today),
+      data.inventoryBlocks,
+      today,
     ),
     revenue: revenuePeriods(data, today),
     // FIXME(spec-13): no event log exists to derive this from — nothing writes
@@ -2479,8 +2576,11 @@ export function getCalendarDayDetails(data: BookingData, date: string): Calendar
   const rooms = data.rooms ?? defaultRoomTiles();
   const maintenanceRooms = rooms.filter((r) => r.status === "maintenance").length;
   const total = rooms.length - maintenanceRooms;
-  const occupied = occupiedRoomsOn(data.bookings, date).size;
-  const pct = Math.round((occupied / total) * 100);
+  const occupied = Math.min(
+    total,
+    occupiedRoomsOn(data.bookings, date).size + blockedRoomCountOn(data.inventoryBlocks, date),
+  );
+  const pct = total > 0 ? Math.round((occupied / total) * 100) : 0;
 
   const event = data.partyHall.find((e) => e.date === date && isUpcomingEvent(e));
 

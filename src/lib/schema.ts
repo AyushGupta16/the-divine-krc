@@ -383,3 +383,19 @@ export const gstRateHistory = pgTable("gst_rate_history", {
   changedBy: text("changed_by"),
   changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
 });
+
+/**
+ * Manual room-type inventory blocks (e.g. rooms sold on an OTA and not yet
+ * entered as individual bookings). Reduces sellable count over
+ * `[startDate, endDate)` — checkout day exclusive — for `roomType`.
+ */
+export const inventoryBlocks = pgTable("inventory_blocks", {
+  id: text("id").primaryKey(),
+  roomType: text("room_type").notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+  roomCount: integer("room_count").notNull(),
+  reason: text("reason"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+});
